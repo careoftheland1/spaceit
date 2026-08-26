@@ -70,20 +70,33 @@ export function renderControls(container: HTMLElement, params: Params, onChange:
   tierRuleSelect.addEventListener('change', () => onChange({ ...params, tierRule: tierRuleSelect.value as Params['tierRule'] }));
   form.appendChild(field('tierRule', tierRuleSelect));
 
-  // §8 item 5: one range per tier, not one wallHeight for every volume — heightFor (core/height.ts)
-  // picks a point in the tier's own range per volume from its solved angle.
-  (['service', 'habitable', 'primary'] as Tier[]).forEach((tier) => {
-    const minInput = numberInput(params.heightByTier[tier].min, 1, (v) => ({
+  // One simple height in the main list, defaulting every tier to the same flat value — the
+  // per-tier ranges (§8 item 5) that let a volume's height vary by tier and solved angle move to
+  // Advanced below. This input only represents a *uniform* field: if the six values underneath it
+  // ever diverge (edited individually in Advanced), a single number can't represent them anymore,
+  // so it disables itself rather than silently showing one arbitrary tier's value.
+  const heightValues: number[] = (['service', 'habitable', 'primary'] as const).flatMap((t) => [params.heightByTier[t].min, params.heightByTier[t].max]);
+  const isUniformHeight = heightValues.every((v) => v === heightValues[0]);
+  const heightInput = document.createElement('input');
+  heightInput.type = 'number';
+  heightInput.step = '1';
+  heightInput.id = 'height-input'; // app.ts patches this element directly on Advanced edits — see syncHeightField
+  if (isUniformHeight) {
+    heightInput.value = String(heightValues[0]);
+  } else {
+    heightInput.value = '';
+    heightInput.disabled = true;
+    heightInput.placeholder = 'mixed, see Advanced';
+    heightInput.title = 'Heights are customized per tier in Advanced. Set them all equal there to re-enable this.';
+  }
+  heightInput.addEventListener('change', () => {
+    const v = Number(heightInput.value);
+    onChange({
       ...params,
-      heightByTier: { ...params.heightByTier, [tier]: { ...params.heightByTier[tier], min: v } },
-    }));
-    form.appendChild(field(`heightByTier.${tier}.min`, minInput));
-    const maxInput = numberInput(params.heightByTier[tier].max, 1, (v) => ({
-      ...params,
-      heightByTier: { ...params.heightByTier, [tier]: { ...params.heightByTier[tier], max: v } },
-    }));
-    form.appendChild(field(`heightByTier.${tier}.max`, maxInput));
+      heightByTier: { service: { min: v, max: v }, habitable: { min: v, max: v }, primary: { min: v, max: v } },
+    });
   });
+  form.appendChild(field('height', heightInput));
 
   const windBearing = numberInput(params.wind.bearingFrom, 5, (v) => ({ ...params, wind: { bearingFrom: ((v % 360) + 360) % 360 } }));
   form.appendChild(field('wind.bearingFrom', windBearing));
@@ -99,6 +112,23 @@ export function renderControls(container: HTMLElement, params: Params, onChange:
   const summary = document.createElement('summary');
   summary.textContent = 'Advanced';
   details.appendChild(summary);
+
+  // §8 item 5: one range per tier, not one wallHeight for every volume — heightFor (core/height.ts)
+  // picks a point in the tier's own range per volume from its solved angle. Editing any of these
+  // breaks the uniform `height` field above out of sync, which is the point: it disables itself
+  // rather than pretending one number still speaks for all three tiers.
+  (['service', 'habitable', 'primary'] as Tier[]).forEach((tier) => {
+    const minInput = numberInput(params.heightByTier[tier].min, 1, (v) => ({
+      ...params,
+      heightByTier: { ...params.heightByTier, [tier]: { ...params.heightByTier[tier], min: v } },
+    }));
+    details.appendChild(field(`heightByTier.${tier}.min`, minInput));
+    const maxInput = numberInput(params.heightByTier[tier].max, 1, (v) => ({
+      ...params,
+      heightByTier: { ...params.heightByTier, [tier]: { ...params.heightByTier[tier], max: v } },
+    }));
+    details.appendChild(field(`heightByTier.${tier}.max`, maxInput));
+  });
 
   const weightRow = (name: keyof Params['rotation']['weights']) => {
     const input = numberInput(params.rotation.weights[name], 0.1, (v) => ({ ...params, rotation: { ...params.rotation, weights: { ...params.rotation.weights, [name]: v } } }));

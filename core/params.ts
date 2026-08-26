@@ -115,14 +115,15 @@ export const DEFAULT_PARAMS: Params = {
   courtSeedModules: 5,
   bandHops: [2, 5],
   tierRule: 'gradient',
-  // §8 item 5 resolved: primary.min (10 ft) matches the old single wallHeight exactly, so anything
-  // that only cared about "a representative wall height" (e.g. Gate 2's shadow-formula check) is
-  // unaffected by this becoming a range. Ranges widen with tier — a starting point, not a measured
-  // one (same status as the palette's own dimensions before Koku's sign-off).
+  // §8 item 5: per-tier ranges exist so a volume's height can vary by tier and solved angle, but
+  // the shipped default is flat 10 ft everywhere, matching the old single wallHeight exactly —
+  // ranges are an opt-in the UI now exposes under Advanced, not a change to what a fresh field
+  // looks like. min===max on every tier here is what "one simple height" (the UI's uniform
+  // control) reads as its enabled state.
   heightByTier: {
-    service: { min: 8, max: 10 },
-    habitable: { min: 9, max: 12 },
-    primary: { min: 10, max: 14 },
+    service: { min: 10, max: 10 },
+    habitable: { min: 10, max: 10 },
+    primary: { min: 10, max: 10 },
   },
   rotation: {
     angleStep: 5,

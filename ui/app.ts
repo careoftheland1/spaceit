@@ -439,11 +439,31 @@ function onCourtSelect(voidId: string | null): void {
 // now mediated by the Generate button below) — an edit just records the pending change and flags
 // it, without touching leftEl/render(): rebuilding the controls form on every keystroke-commit
 // would recreate the very input the user just finished editing, stealing focus right after.
+// Patches the "height" input's disabled/value state directly rather than going through render()
+// (which would rebuild the whole Parameters form and steal focus from whatever's mid-edit, the
+// same reason onParamsChange itself no longer re-renders). Runs after every param edit, not just
+// heightByTier ones, since it's cheap and the alternative is guessing which edits might matter.
+function syncHeightField(): void {
+  const input = document.getElementById('height-input') as HTMLInputElement | null;
+  if (!input) return;
+  const values = (['service', 'habitable', 'primary'] as const).flatMap((t) => [state.params.heightByTier[t].min, state.params.heightByTier[t].max]);
+  const uniform = values.every((v) => v === values[0]);
+  input.disabled = !uniform;
+  if (uniform) {
+    input.value = String(values[0]);
+    input.placeholder = '';
+  } else {
+    input.value = '';
+    input.placeholder = 'mixed, see Advanced';
+  }
+}
+
 function onParamsChange(next: Params): void {
   state.params = next;
   state.paramsDirty = true;
   generateBtn.classList.add('dirty');
   if (!state.voidsPending) statusEl.textContent = 'parameters changed — click Generate to apply';
+  syncHeightField();
 }
 
 // §5.5 export. JSON/CSV/render.json read straight from state; SVG re-serializes the plan that's
