@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Space It: What Is This</title>
+<meta name="description" content="A casual introduction to Space It, the courtyard-compound generator." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://spaceit.onthe.land/about" />
+<meta property="og:title" content="Space It: What Is This" />
+<meta property="og:description" content="A casual introduction to Space It, the courtyard-compound generator." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500;600;700;900&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --paper: #f1ecde;
+    --paper-scrim: rgba(241, 236, 222, 0.94);
+    --ink: #17140f;
+    --ink-soft: #6e6555;
+    --ink-faint: #a89d86;
+    --rule: #d3c9b1;
+    --rule-strong: #17140f;
+    --accent: #e2604a;
+    --accent-ink: #fbf3ee;
+    --font: 'Source Code Pro', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #18150f; --paper-scrim: rgba(24, 21, 15, 0.94); --ink: #ece4d2; --ink-soft: #a89c84; --ink-faint: #6d6350;
+      --rule: #38321f; --rule-strong: #ece4d2; --accent: #ff8362; --accent-ink: #1b1108;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #18150f; --paper-scrim: rgba(24, 21, 15, 0.94); --ink: #ece4d2; --ink-soft: #a89c84; --ink-faint: #6d6350;
+    --rule: #38321f; --rule-strong: #ece4d2; --accent: #ff8362; --accent-ink: #1b1108;
+  }
+
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Mobile-first: this is the base layout, a single narrow column, no sidebar, no split
+     columns. It's designed to already read as one tab's worth of content, so dropping it into
+     spaceit's own mobile-tabs bar later is a drop-in, not a redesign. */
+  .page { max-width: 480px; margin: 0 auto; padding: 0 20px 60px; }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 5;
+    margin: 0 -20px 28px;
+    padding: 16px 20px;
+    background: var(--paper-scrim);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--rule-strong);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .topbar .wordmark { font-size: 11px; letter-spacing: -0.02em; text-transform: lowercase; white-space: nowrap; }
+  .topbar .back {
+    font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--ink-faint); text-decoration: none; white-space: nowrap;
+  }
+  .topbar .back:hover { color: var(--accent); }
+
+  .eyebrow {
+    font-size: 0.7rem; font-weight: 600; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--ink-soft); margin: 0 0 10px;
+  }
+  h1 {
+    font-size: clamp(2rem, 9vw, 2.6rem);
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    line-height: 1.05;
+    margin: 0 0 16px;
+    text-wrap: balance;
+  }
+  .dek { font-size: 1rem; color: var(--ink-soft); margin: 0 0 30px; }
+  .dek b { color: var(--ink); font-weight: 600; }
+
+  .readout {
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    padding: 12px 0;
+    font-size: 0.75rem;
+    color: var(--ink-soft);
+    margin-bottom: 36px;
+  }
+  .readout .lbl { color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.62rem; display: block; margin-bottom: 6px; }
+  .readout .val b { color: var(--accent); font-weight: 700; }
+
+  .section-title {
+    font-size: 0.68rem; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--ink-faint); margin: 0 0 4px;
+  }
+
+  .idea-list { border-top: 1px solid var(--rule); margin-bottom: 36px; }
+  .idea-row { display: flex; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--rule); }
+  .idea-num { font-size: 0.85rem; color: var(--accent); font-weight: 700; flex-shrink: 0; width: 22px; }
+  .idea-body h3 { margin: 0 0 5px; font-size: 0.92rem; letter-spacing: -0.005em; }
+  .idea-body p { margin: 0; font-size: 0.84rem; color: var(--ink-soft); }
+
+  .glyphs { display: flex; gap: 18px; align-items: center; margin-bottom: 36px; flex-wrap: wrap; }
+  .glyph-item { display: flex; align-items: center; gap: 7px; font-size: 0.72rem; color: var(--ink-soft); }
+  .glyph { width: 14px; height: 14px; flex-shrink: 0; border: 1.5px solid var(--ink); }
+  .glyph.full { background: var(--ink); }
+  .glyph.deferred { background: transparent; border-style: dashed; }
+  .glyph.omitted { background: transparent; border-style: dotted; }
+
+  .cta {
+    display: block; width: 100%; box-sizing: border-box;
+    padding: 16px 0; margin-bottom: 28px;
+    background: var(--rule-strong); color: var(--paper);
+    text-align: center; text-decoration: none;
+    font-size: 0.78rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+  }
+  .cta:hover { background: var(--accent); color: var(--accent-ink); }
+  .cta span { opacity: 0.7; margin-left: 6px; }
+
+  footer {
+    border-top: 1px solid var(--rule);
+    padding-top: 18px;
+    display: flex; flex-direction: column; gap: 8px;
+    font-size: 0.72rem; color: var(--ink-faint);
+  }
+  footer a { color: var(--ink-soft); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+  footer a:hover { color: var(--accent); text-decoration-color: var(--accent); }
+
+  /* Wider viewports get more breathing room, not a different structure. The column itself
+     stays the same width it would be as a tab panel; it just sits centered with margin instead
+     of filling the browser edge to edge. */
+  @media (min-width: 620px) {
+    body { padding: 48px 0; }
+    .page { border: 1px solid var(--rule-strong); padding: 0 32px 48px; }
+    .topbar { margin: 0 -32px 28px; padding: 20px 32px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="topbar">
+    <span class="wordmark">space it&nbsp;&nbsp; on the &nbsp;&nbsp;land</span>
+    <a class="back" href="https://claude.ai/code/artifact/59b9ce90-e55a-4888-aef7-ccdd607f1afb" target="_blank" rel="noopener">Full guide →</a>
+  </div>
+
+  <p class="eyebrow">What is this</p>
+  <h1>A courtyard that designs itself.</h1>
+  <p class="dek">You pick a few starting choices. Rooms attach one at a time, each one turning to corner the space around it. <b>Nobody drags an angle by hand.</b> What's left in the middle is the courtyard.</p>
+
+  <div class="readout">
+    <span class="lbl">a field, generated just now</span>
+    <span class="val">10 volumes &middot; <b>3</b> courts &middot; <b>14</b> throats &middot; enclosure <b>0.87</b> mean</span>
+  </div>
+
+  <p class="section-title">How it works</p>
+  <div class="idea-list">
+    <div class="idea-row">
+      <span class="idea-num">01</span>
+      <div class="idea-body">
+        <h3>It grows from one room</h3>
+        <p>Each new volume attaches to something already placed, so the home grows instead of being laid out all at once.</p>
+      </div>
+    </div>
+    <div class="idea-row">
+      <span class="idea-num">02</span>
+      <div class="idea-body">
+        <h3>Angles are earned, not chosen</h3>
+        <p>Every volume rotates on its own, weighing the sun, the wind, and how tightly it corners the space forming next to it.</p>
+      </div>
+    </div>
+    <div class="idea-row">
+      <span class="idea-num">03</span>
+      <div class="idea-body">
+        <h3>You decide what's built</h3>
+        <p>Tap any volume to cycle it through built, held back, or left out. The courtyard reads itself again instantly.</p>
+      </div>
+    </div>
+  </div>
+
+  <p class="section-title">On the plan</p>
+  <div class="glyphs">
+    <div class="glyph-item"><span class="glyph full"></span>built</div>
+    <div class="glyph-item"><span class="glyph deferred"></span>held back</div>
+    <div class="glyph-item"><span class="glyph omitted"></span>left out</div>
+  </div>
+
+  <a class="cta" href="/" target="_blank" rel="noopener">Open Space It <span>↗</span></a>
+
+  <footer>
+    <span>Compound Lattice &middot; a rung&#8209;wise courtyard generator, spec rev 2.</span>
+    <a href="https://claude.ai/code/artifact/59b9ce90-e55a-4888-aef7-ccdd607f1afb" target="_blank" rel="noopener">Read the full parameter reference →</a>
+    <a href="https://shapeit.onthe.land/guide" target="_blank" rel="noopener">Part of the On the Land ecosystem →</a>
+  </footer>
+</div>
+</body>
+</html>

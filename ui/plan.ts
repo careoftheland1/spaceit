@@ -37,7 +37,9 @@ function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
   return node;
 }
 
-function tooltipText(s: Slot): string {
+// Exported so app.ts's persistent volume-detail strip (the no-hover, tap-driven equivalent of
+// this tooltip — mobile has no hover state to show it) can render the exact same content.
+export function tooltipText(s: Slot): string {
   const angle = ((s.obb.angle % 360) + 360) % 360;
   const height = s.builtHeight ?? s.height;
   // `scaled` names what it was scaled from — the nominal footprint, not the built substitute.
@@ -91,9 +93,16 @@ function createTooltip(): { el: HTMLDivElement; show: (text: string, evt: MouseE
   };
 }
 
-export function renderPlan(container: HTMLElement, slots: Record<string, Slot>, order: string[], voids: Void[], options: PlanOptions): void {
-  const pxPerFt = options.pxPerFt ?? 4;
+export interface PlanBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
 
+// Shared with app.ts's fit-to-window sizing, so "how big is this field, in feet" is computed once
+// rather than the auto-fit pxPerFt calculation drifting out of sync with what actually gets drawn.
+export function planBounds(slots: Record<string, Slot>, order: string[], voids: Void[]): PlanBounds {
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -112,6 +121,12 @@ export function renderPlan(container: HTMLElement, slots: Record<string, Slot>, 
     minY = Math.min(minY, v.bbox.min.y);
     maxY = Math.max(maxY, v.bbox.max.y);
   }
+  return { minX, maxX, minY, maxY };
+}
+
+export function renderPlan(container: HTMLElement, slots: Record<string, Slot>, order: string[], voids: Void[], options: PlanOptions): void {
+  const pxPerFt = options.pxPerFt ?? 4;
+  const { minX, maxX, minY, maxY } = planBounds(slots, order, voids);
   const pad = 20;
   const width = (maxX - minX) * pxPerFt + pad * 2;
   const height = (maxY - minY) * pxPerFt + pad * 2;

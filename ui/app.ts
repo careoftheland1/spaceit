@@ -9,7 +9,7 @@ import { DEFAULT_PARAMS, type Params, type SlotState } from '../core/params.js';
 import { resolveState, builtObbsOf, builtHeightsOf } from '../core/resolve.js';
 import type { Void } from '../core/voids.js';
 import { summarize, type Summary } from '../core/summary.js';
-import { renderPlan } from './plan.js';
+import { renderPlan, planBounds, type PlanBounds, tooltipText } from './plan.js';
 import { renderFieldTable, renderCourtTable } from './tables.js';
 import { renderControls } from './controls.js';
 import type { GenerateRequest, GenerateResponse } from './workers/generate.worker.js';
@@ -21,38 +21,108 @@ root.innerHTML = `
   <style>
     :root { color-scheme: light; }
     body { margin: 0; font-family: system-ui, sans-serif; font-size: 13px; }
-    #layout { display: grid; grid-template-columns: var(--left-w, 220px) 6px 1fr 6px var(--right-w, 340px); height: 100vh; }
+    /* #app is always the outer flex column (topbar, mobile tabs, layout) — not just under the
+       mobile breakpoint — so both share one height calculation instead of each computing its own
+       calc() against the viewport. */
+    #app { display: flex; flex-direction: column; height: 100vh; }
+    /* Wordmark bar — styled after shapeit.onthe.land's own app-bar/wordmark (its palette and
+       Source Code Pro, referenced directly): warm paper background, near-black ink, tiny lowercase
+       monospace text with tight negative letter-spacing. Not absolutely-positioned like shapeit's
+       (that app overlays a full-bleed 3D canvas; this one has a structured column layout beneath
+       it that needs the room), so it sits in normal flow and the layout below just accounts for it. */
+    #topbar { flex: 0 0 auto; height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; background: #eee9df; border-bottom: 1px solid rgba(34, 32, 24, 0.25); }
+    #topbar .wordmark { font-family: 'Source Code Pro', monospace; font-size: 11px; letter-spacing: -0.02em; text-transform: lowercase; color: #222018; white-space: nowrap; }
+    #topbar .guide-link { font-family: 'Source Code Pro', monospace; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: #8d877c; text-decoration: none; white-space: nowrap; }
+    #topbar .guide-link:hover { color: #9c502e; }
+    #layout { display: grid; grid-template-columns: var(--left-w, 220px) 6px 1fr 6px var(--right-w, 340px); flex: 1; min-height: 0; }
     #left { padding: 12px; overflow-y: auto; border-right: 1px solid #ddd; min-width: 0; }
     #centre { display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
     .resizer { cursor: col-resize; background: transparent; position: relative; }
     .resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: #ddd; }
     .resizer:hover::after, .resizer.dragging::after { background: #999; }
-    #headline { padding: 8px 12px; font-weight: 600; border-bottom: 1px solid #ddd; background: #f5f5f2; }
-    #toolbar { display: flex; gap: 6px; padding: 6px 12px; border-bottom: 1px solid #ddd; align-items: center; flex-wrap: wrap; }
+    #headline { padding: 8px 12px; font-weight: 600; border-top: 1px solid #ddd; background: #f5f5f2; }
+    #toolbar { display: flex; gap: 6px; padding: 6px 12px; align-items: center; flex-wrap: wrap; }
     #toolbar button { font: inherit; font-size: 12px; padding: 3px 8px; cursor: pointer; }
     #toolbar button.active { background: #333; color: #fff; }
     #toolbar label.file-button { font-size: 12px; padding: 3px 8px; border: 1px solid #888; cursor: pointer; }
     #toolbar input[type=file] { display: none; }
-    #plan { flex: 1; overflow: auto; padding: 12px; display: flex; gap: 12px; align-items: flex-start; }
-    #plan .plan-pane { display: flex; flex-direction: column; gap: 4px; }
+    /* safe center: centers the drawing when there's slack room (the common case, now that the
+       plan auto-fits to the available space) but falls back to start-alignment instead of
+       clipping if a field is ever too large to fit — plain center alignment can hide the
+       overflowing edge behind the container boundary with no way to scroll to it. */
+    #plan { flex: 1; overflow: auto; padding: 12px; display: flex; gap: 12px; justify-content: safe center; align-items: safe center; }
+    #plan .plan-pane { display: flex; flex-direction: column; align-items: center; gap: 4px; }
     #plan .plan-pane h4 { margin: 0; font-size: 11px; text-transform: uppercase; color: #888; font-weight: 500; }
     #right { padding: 12px; overflow-y: auto; border-left: 1px solid #ddd; min-width: 0; }
-    .control-row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; align-items: center; }
-    .control-row span { color: #555; }
-    .control-row input, .control-row select { width: 110px; }
+    #field-table, #court-table { overflow-x: auto; }
+    /* Stacked label-over-input rather than side-by-side: a fixed input width alongside a label
+       overflowed the Parameters column at every width we tested, forcing an internal horizontal
+       scrollbar — stacking adapts cleanly down to the resizer's own minimum width. */
+    .control-row { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin-bottom: 8px; }
+    .control-row span { color: #555; font-size: 11px; }
+    .control-row input, .control-row select { width: 100%; box-sizing: border-box; }
     details.advanced summary { cursor: pointer; margin: 8px 0 4px; color: #555; }
+    /* Style reference: the reference screenshot's full-width black "GET QUOTE" bar — the one
+       action that commits pending parameter edits, so it earns the same weight. Sticky so it
+       stays reachable while scrolling a tall parameter list, on both desktop and the mobile
+       RULE tab (§5.1: "no rotation slider... a parameter change regenerates the field" — this
+       button is what now performs that regeneration, deliberately, instead of on every edit). */
+    #generate-btn {
+      display: block; width: 100%; margin-top: 16px; padding: 14px 0; position: sticky; bottom: 0;
+      background: #1a1a1a; color: #fff; border: none; cursor: pointer;
+      font: inherit; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600;
+    }
+    #generate-btn:hover { background: #000; }
+    #generate-btn.dirty { background: #9c502e; }
+    #generate-btn.dirty:hover { background: #7c3f24; }
     table { border-collapse: collapse; width: 100%; margin-bottom: 16px; font-size: 12px; }
-    th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid #eee; }
+    th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid #eee; white-space: nowrap; }
     th { color: #777; font-weight: 500; }
     h3 { font-size: 12px; text-transform: uppercase; color: #888; margin: 0 0 6px; }
     #status { padding: 4px 12px; font-size: 11px; color: #999; }
     #plan.voids-pending svg .void { opacity: 0.35; transition: opacity 0.15s; }
     #court-table.voids-pending { opacity: 0.4; transition: opacity 0.15s; }
+    #volume-detail { padding: 6px 12px; font-family: monospace; font-size: 11px; line-height: 1.5; white-space: pre-line; border-top: 1px solid #ddd; background: #fafaf8; color: #333; }
+    #volume-detail.empty { color: #999; font-style: italic; }
+
+    /* Mobile tab bar — hidden entirely above the breakpoint; typography (all-caps, letter-spaced,
+       underline-active) borrowed from the reference screenshot's RANGE/STORIES/RESOURCES/ABOUT bar. */
+    #mobile-tabs { display: none; }
+    @media (max-width: 860px) {
+      #mobile-tabs { display: flex; align-items: center; border-bottom: 1px solid #ddd; }
+      #mobile-tabs button {
+        font: inherit; background: none; border: none; cursor: pointer; padding: 12px 14px;
+        font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #888;
+        border-bottom: 2px solid transparent;
+      }
+      #mobile-tabs button.active { color: #1a1a1a; border-bottom-color: #1a1a1a; font-weight: 600; }
+      #mobile-tabs .tab-divider { width: 1px; align-self: stretch; background: #ddd; margin: 8px 0; }
+      #layout { display: flex; flex-direction: column; }
+      .resizer { display: none; }
+      #left, #centre, #right { border: none; width: 100%; }
+      #centre { flex: 1; min-height: 0; }
+      #right { flex: 1; min-height: 0; }
+      #plan { flex-direction: column; }
+      .mobile-hidden { display: none !important; }
+    }
   </style>
+  <div id="topbar">
+    <span class="wordmark">space it&nbsp;&nbsp; on the &nbsp;&nbsp;land</span>
+    <a class="guide-link" href="/about.html" target="_blank" rel="noopener">what is this?</a>
+  </div>
+  <div id="mobile-tabs">
+    <button id="tab-rule" data-tab="rule">Rule</button>
+    <span class="tab-divider"></span>
+    <button id="tab-plan" data-tab="plan">Plan</button>
+    <button id="tab-numbers" data-tab="numbers">Numbers</button>
+  </div>
   <div id="layout">
-    <div id="left"><h3>Parameters</h3><div id="controls"></div></div>
+    <div id="left"><h3>Parameters</h3><div id="controls"></div><button id="generate-btn">Generate</button></div>
     <div id="resizer-left" class="resizer"></div>
     <div id="centre">
+      <div id="plan"></div>
+      <div id="volume-detail" class="empty">tap a volume to see its detail</div>
+      <div id="status"></div>
       <div id="headline"></div>
       <div id="toolbar">
         <button id="export-json">Export JSON</button>
@@ -63,8 +133,6 @@ root.innerHTML = `
         <label class="file-button">Import<input id="import-json" type="file" accept="application/json" /></label>
         <button id="compare-toggle">Compare</button>
       </div>
-      <div id="status"></div>
-      <div id="plan"></div>
     </div>
     <div id="resizer-right" class="resizer"></div>
     <div id="right">
@@ -75,6 +143,7 @@ root.innerHTML = `
 `;
 
 const leftEl = document.getElementById('controls')!;
+const generateBtn = document.getElementById('generate-btn')!;
 const planEl = document.getElementById('plan')!;
 const headlineEl = document.getElementById('headline')!;
 const statusEl = document.getElementById('status')!;
@@ -90,6 +159,90 @@ const compareToggleBtn = document.getElementById('compare-toggle')!;
 const layoutEl = document.getElementById('layout')!;
 const resizerLeftEl = document.getElementById('resizer-left')!;
 const resizerRightEl = document.getElementById('resizer-right')!;
+const leftPanelEl = document.getElementById('left')!;
+const centrePanelEl = document.getElementById('centre')!;
+const rightPanelEl = document.getElementById('right')!;
+const volumeDetailEl = document.getElementById('volume-detail')!;
+const ruleTabBtn = document.getElementById('tab-rule')!;
+const planTabBtn = document.getElementById('tab-plan')!;
+const numbersTabBtn = document.getElementById('tab-numbers')!;
+
+// Mobile tab bar (<= 860px, see the media query above): RULE is exclusive (a distinct editing
+// mode — no reason to share screen space with the result), PLAN/NUMBERS are independently
+// toggleable so they can be viewed alone or together (stacked, there's no width for side-by-side)
+// — "keep together, or just one" per the design discussion. At least one of plan/numbers must
+// stay visible; toggling the last one off is a no-op rather than leaving the screen blank.
+interface MobilePanels {
+  showRule: boolean;
+  showPlan: boolean;
+  showNumbers: boolean;
+}
+const MOBILE_PANELS_KEY = 'compound-lattice-mobile-panels';
+
+function loadMobilePanels(): MobilePanels {
+  try {
+    const raw = localStorage.getItem(MOBILE_PANELS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<MobilePanels>;
+      if (typeof parsed.showRule === 'boolean' && typeof parsed.showPlan === 'boolean' && typeof parsed.showNumbers === 'boolean') {
+        return { showRule: parsed.showRule, showPlan: parsed.showPlan, showNumbers: parsed.showNumbers };
+      }
+    }
+  } catch {
+    // localStorage unavailable — fall through to the default.
+  }
+  return { showRule: false, showPlan: true, showNumbers: false };
+}
+
+function applyMobilePanels(panels: MobilePanels): void {
+  const showLeft = panels.showRule;
+  const showCentre = !panels.showRule && panels.showPlan;
+  const showRight = !panels.showRule && panels.showNumbers;
+  leftPanelEl.classList.toggle('mobile-hidden', !showLeft);
+  centrePanelEl.classList.toggle('mobile-hidden', !showCentre);
+  rightPanelEl.classList.toggle('mobile-hidden', !showRight);
+  ruleTabBtn.classList.toggle('active', showLeft);
+  planTabBtn.classList.toggle('active', showCentre);
+  numbersTabBtn.classList.toggle('active', showRight);
+}
+
+function saveAndApplyMobilePanels(panels: MobilePanels): void {
+  try {
+    localStorage.setItem(MOBILE_PANELS_KEY, JSON.stringify(panels));
+  } catch {
+    // localStorage unavailable — the choice still applies for this session, just won't persist.
+  }
+  applyMobilePanels(panels);
+}
+
+ruleTabBtn.addEventListener('click', () => {
+  saveAndApplyMobilePanels({ ...loadMobilePanels(), showRule: true });
+});
+planTabBtn.addEventListener('click', () => {
+  const panels = loadMobilePanels();
+  // Coming from Rule, land on Plan alone — not a stale Numbers flag left over from before Rule
+  // was opened. Split view is something you build deliberately by tapping the other tab next,
+  // not a leftover you land on by surprise.
+  if (panels.showRule) {
+    saveAndApplyMobilePanels({ showRule: false, showPlan: true, showNumbers: false });
+    return;
+  }
+  const showPlan = !panels.showPlan;
+  if (!showPlan && !panels.showNumbers) return; // keep at least one of plan/numbers visible
+  saveAndApplyMobilePanels({ ...panels, showPlan });
+});
+numbersTabBtn.addEventListener('click', () => {
+  const panels = loadMobilePanels();
+  if (panels.showRule) {
+    saveAndApplyMobilePanels({ showRule: false, showPlan: false, showNumbers: true });
+    return;
+  }
+  const showNumbers = !panels.showNumbers;
+  if (!showNumbers && !panels.showPlan) return; // keep at least one of plan/numbers visible
+  saveAndApplyMobilePanels({ ...panels, showNumbers });
+});
+
+applyMobilePanels(loadMobilePanels());
 
 // Left/right column widths, draggable via the two .resizer handles and remembered per browser —
 // there's no server-side project state for this (it's a viewing preference, not part of
@@ -144,6 +297,7 @@ function makeResizable(handle: HTMLElement, side: 'left' | 'right'): void {
       } catch {
         // localStorage unavailable — the width still applies for this session, just won't persist.
       }
+      render(); // re-fit the plan to the column's new width — only on drag end, not per mousemove
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
@@ -170,6 +324,8 @@ interface AppState {
   selectedVoidId: string | null;
   voidsPending: boolean;
   compareSnapshot: CompareSnapshot | null;
+  lastVolumeId: string | null;
+  paramsDirty: boolean;
 }
 
 let state: AppState = {
@@ -182,6 +338,8 @@ let state: AppState = {
   selectedVoidId: null,
   voidsPending: false,
   compareSnapshot: null,
+  lastVolumeId: null,
+  paramsDirty: false,
 };
 
 const worker = new Worker(new URL('./workers/generate.worker.ts', import.meta.url), { type: 'module' });
@@ -204,6 +362,8 @@ worker.onerror = (ev: ErrorEvent) => {
 };
 
 function regenerate(): void {
+  state.paramsDirty = false;
+  generateBtn.classList.remove('dirty');
   statusEl.textContent = 'generating…';
   pendingRequestId = nextRequestId++;
   const request: GenerateRequest = { requestId: pendingRequestId, params: state.params, annotations: state.annotations };
@@ -265,6 +425,7 @@ function onVolumeClick(slotId: string): void {
   const others = state.annotations.filter((a) => !('slotId' in a.bind) || a.bind.slotId !== slotId);
   const annotation: Annotation = { bind: { slotId }, state: next, reason: { kind: 'preference' }, pinned: true };
   state.annotations = next === 'full' ? others : [...others, annotation];
+  state.lastVolumeId = slotId; // drives the volume-detail strip — the no-hover, tap-driven readout
   reEvaluate();
   render();
 }
@@ -274,9 +435,15 @@ function onCourtSelect(voidId: string | null): void {
   render();
 }
 
+// Params no longer regenerate on every edit (§5.1's "a parameter change regenerates the field" is
+// now mediated by the Generate button below) — an edit just records the pending change and flags
+// it, without touching leftEl/render(): rebuilding the controls form on every keystroke-commit
+// would recreate the very input the user just finished editing, stealing focus right after.
 function onParamsChange(next: Params): void {
   state.params = next;
-  regenerate();
+  state.paramsDirty = true;
+  generateBtn.classList.add('dirty');
+  if (!state.voidsPending) statusEl.textContent = 'parameters changed — click Generate to apply';
 }
 
 // §5.5 export. JSON/CSV/render.json read straight from state; SVG re-serializes the plan that's
@@ -348,6 +515,7 @@ importInput.addEventListener('change', () => {
   if (file) onImportFile(file);
   importInput.value = ''; // allow re-importing the same filename consecutively
 });
+generateBtn.addEventListener('click', regenerate);
 
 function headlineText(s: Summary): string {
   const types = Object.entries(s.types)
@@ -357,9 +525,31 @@ function headlineText(s: Summary): string {
   return `${s.voids.courts} courts · ${s.voids.throats} throats · types: ${types || '-'} · enclosure ${s.enclosure.mean.toFixed(2)} mean (${s.enclosure.min.toFixed(2)}-${s.enclosure.max.toFixed(2)}) · angle spread ${s.angleSpreadDeg.toFixed(0)}°`;
 }
 
+const MIN_PX_PER_FT = 3;
+const MAX_PX_PER_FT = 12;
+const PLAN_PAD_PX = 40; // matches plan.ts's own pad*2 margin around the drawing
+
+// Scales the drawing to fill whatever room the window actually gives the plan pane, instead of a
+// fixed 4px/ft that leaves a small drawing stranded in a sea of empty space on a wide monitor.
+function fitPxPerFt(bounds: PlanBounds, availWidth: number, availHeight: number): number {
+  const extentX = Math.max(1, bounds.maxX - bounds.minX);
+  const extentY = Math.max(1, bounds.maxY - bounds.minY);
+  const fit = Math.min((availWidth - PLAN_PAD_PX) / extentX, (availHeight - PLAN_PAD_PX) / extentY);
+  return Math.max(MIN_PX_PER_FT, Math.min(MAX_PX_PER_FT, fit));
+}
+
 function renderPlanArea(): void {
+  const availWidth = planEl.clientWidth;
+  const availHeight = planEl.clientHeight;
   const snap = state.compareSnapshot;
   if (snap) {
+    const paneGap = 12;
+    const paneWidth = (availWidth - paneGap) / 2;
+    const liveFit = fitPxPerFt(planBounds(state.slots, state.order, state.voids), paneWidth, availHeight);
+    const snapFit = fitPxPerFt(planBounds(snap.slots, snap.order, snap.voids), paneWidth, availHeight);
+    // §5.4: "a second plan at a parameter snapshot, same scale" — the more zoomed-out of the two
+    // fits, so neither pane overflows its half of the split.
+    const pxPerFt = Math.min(liveFit, snapFit);
     planEl.innerHTML = `
       <div class="plan-pane"><h4>current</h4><div id="plan-live"></div></div>
       <div class="plan-pane"><h4>snapshot</h4><div id="plan-compare"></div></div>
@@ -368,28 +558,56 @@ function renderPlanArea(): void {
       onVolumeClick,
       onCourtSelect,
       selectedVoidId: state.selectedVoidId,
+      pxPerFt,
     });
     renderPlan(document.getElementById('plan-compare')!, snap.slots, snap.order, snap.voids, {
       onVolumeClick: () => {},
       onCourtSelect: () => {},
       selectedVoidId: null,
+      pxPerFt,
     });
   } else {
+    const pxPerFt = fitPxPerFt(planBounds(state.slots, state.order, state.voids), availWidth, availHeight);
     planEl.innerHTML = '<div id="plan-live"></div>';
     renderPlan(document.getElementById('plan-live')!, state.slots, state.order, state.voids, {
       onVolumeClick,
       onCourtSelect,
       selectedVoidId: state.selectedVoidId,
+      pxPerFt,
     });
+  }
+}
+
+// Window resizes and column-divider drags change how much room the plan has — re-fit on both
+// (debounced on window resize, which can fire dozens of times a second; the column resizer already
+// only calls this via applyColumnWidths's caller on mouseup, not per-move, so no debounce needed there).
+let resizeDebounce = -1;
+window.addEventListener('resize', () => {
+  window.clearTimeout(resizeDebounce);
+  resizeDebounce = window.setTimeout(() => render(), 120);
+});
+
+function renderVolumeDetail(): void {
+  const slot = state.lastVolumeId ? state.slots[state.lastVolumeId] : undefined;
+  if (slot) {
+    volumeDetailEl.textContent = tooltipText(slot);
+    volumeDetailEl.classList.remove('empty');
+  } else {
+    volumeDetailEl.textContent = 'tap a volume to see its detail';
+    volumeDetailEl.classList.add('empty');
   }
 }
 
 function render(): void {
   renderControls(leftEl, state.params, onParamsChange);
-  renderPlanArea();
   renderFieldTable(fieldTableEl, state.slots, state.order, onVolumeClick);
   renderCourtTable(courtTableEl, state.voids, state.selectedVoidId, onCourtSelect);
+  renderVolumeDetail();
   headlineEl.textContent = state.summary ? headlineText(state.summary) : '';
+  // After the surrounding elements' content is set, not before: the plan sits above them now and
+  // its fit-to-window sizing reads their heights via clientHeight, so it needs their current
+  // content in the DOM already, not last render's.
+  renderPlanArea();
   planEl.classList.toggle('voids-pending', state.voidsPending);
   courtTableEl.classList.toggle('voids-pending', state.voidsPending);
   compareToggleBtn.classList.toggle('active', Boolean(state.compareSnapshot));
