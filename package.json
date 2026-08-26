@@ -1,0 +1,28 @@
+{
+  "name": "spaceit",
+  "version": "0.1.0",
+  "description": "Space It on the Land — rung-wise recursive courtyard generator (v1 build spec rev 1.3)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "acceptance": "tsx cli/acceptance.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^26.3.0",
+    "@types/suncalc": "^1.9.2",
+    "playwright": "^1.62.1",
+    "tsx": "^4.23.12",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.2",
+    "vitest": "^4.1.11"
+  },
+  "dependencies": {
+    "suncalc": "^2.0.1"
+  }
+}

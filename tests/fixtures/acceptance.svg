@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="802.3214160080762" height="354.75550340328357" viewBox="0 0 802.3214160080762 354.75550340328357">
+  <rect x="0" y="0" width="802.3214160080762" height="354.75550340328357" fill="#fafaf8"/>
+  <g transform="translate(0, 0)">
+    <g><polygon points="112.0,100.0 112.0,52.0 40.0,52.0 40.0,100.0" fill="#5f7a8c" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="76.0" y="76.0" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V0 0° P</text></g>
+    <text x="76" y="172" text-anchor="middle" font-family="monospace" font-size="12" fill="#333">candidateCount 1 — field 1 — span 24 ft</text>
+  </g>
+  <g transform="translate(184, 0)">
+    <g><polygon points="144.6,204.6 144.6,156.6 72.6,156.6 72.6,204.6" fill="#5f7a8c" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="108.6" y="180.6" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V0 0° P</text>
+      <polygon points="40.0,112.9 98.0,128.4 113.5,70.5 55.5,54.9" fill="#5f7a8c" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="76.7" y="91.7" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V1 255° P</text>
+      <polygon points="118.3,118.7 126.5,141.3 194.1,116.6 185.9,94.1" fill="#7a8f6b" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="156.2" y="117.7" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V2 200° H</text>
+      <polygon points="181.5,143.7 163.8,181.8 201.8,199.6 219.6,161.5" fill="#7a8f6b" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="191.7" y="171.7" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V3 155° H</text></g>
+    <text x="129.78295630239631" y="279.56591260479263" text-anchor="middle" font-family="monospace" font-size="12" fill="#333">candidateCount 4 — field 4 — span 60 ft</text>
+  </g>
+  <g transform="translate(475.56591260479263, 0)">
+    <g><polygon points="211.8,210.0 211.8,162.0 139.8,162.0 139.8,210.0" fill="#5f7a8c" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="175.8" y="186.0" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V0 0° P</text>
+      <polygon points="107.2,118.3 165.1,133.8 180.7,75.9 122.7,60.3" fill="#5f7a8c" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="143.9" y="97.1" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V1 255° P</text>
+      <polygon points="185.5,124.1 193.7,146.7 261.3,122.0 253.1,99.5" fill="#7a8f6b" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="223.4" y="123.1" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V2 200° H</text>
+      <polygon points="248.7,149.1 230.9,187.2 269.0,205.0 286.8,166.9" fill="#7a8f6b" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="258.8" y="177.0" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V3 155° H</text>
+      <polygon points="260.2,235.3 254.0,212.2 184.5,230.8 190.7,254.0" fill="#7a8f6b" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="222.4" y="233.1" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V4 15° H</text>
+      <polygon points="173.2,240.5 147.2,225.5 132.2,251.4 158.2,266.4" fill="#8a7355" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="152.7" y="245.9" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V5 60° S</text>
+      <polygon points="130.1,224.0 123.9,200.8 89.2,210.1 95.4,233.3" fill="#8a7355" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="109.7" y="217.1" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V6 15° S</text>
+      <polygon points="112.0,190.2 127.0,164.2 101.0,149.2 86.0,175.2" fill="#8a7355" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="106.5" y="169.7" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V7 330° S</text>
+      <polygon points="83.9,147.7 77.7,124.6 42.9,133.9 49.1,157.1" fill="#8a7355" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="63.4" y="140.8" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V8 15° S</text>
+      <polygon points="79.9,196.1 52.7,183.4 40.0,210.6 67.2,223.3" fill="#8a7355" stroke="#1a1a1a" stroke-width="2"/>
+      <text x="59.9" y="203.3" text-anchor="middle" dominant-baseline="middle" font-family="monospace" font-size="9" fill="#fff">V9 65° S</text></g>
+    <text x="163.37775170164178" y="346.75550340328357" text-anchor="middle" font-family="monospace" font-size="12" fill="#333">candidateCount 10 — field 10 — span 82 ft</text>
+  </g>
+</svg>
