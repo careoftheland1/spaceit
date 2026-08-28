@@ -88,6 +88,9 @@ root.innerHTML = `
     th { color: #777; font-weight: 500; }
     h3 { font-size: 12px; text-transform: uppercase; color: #888; margin: 0 0 6px; }
     #status { padding: 4px 12px; font-size: 11px; color: #999; }
+    /* Void extraction's sightline pass is the slow step (evaluate.worker.ts) — busy replaces the
+       quiet default styling with something that reads as "still working," not "stuck." */
+    #status.busy { margin: 4px 12px; padding: 6px 10px; font-size: 12px; font-weight: 600; color: #7c3f24; background: #f6e9d8; border: 1px solid #e0c9a6; border-radius: 3px; }
     #plan.voids-pending svg .void { opacity: 0.35; transition: opacity 0.15s; }
     #court-table.voids-pending { opacity: 0.4; transition: opacity 0.15s; }
     #volume-detail { padding: 6px 12px; font-family: monospace; font-size: 11px; line-height: 1.5; white-space: pre-line; border-top: 1px solid #ddd; background: #fafaf8; color: #333; }
@@ -362,18 +365,19 @@ worker.onmessage = (ev: MessageEvent<GenerateResponse>) => {
   state.order = result.order;
   reapplyAnnotationsAfterRegeneration();
   reEvaluate();
-  statusEl.textContent = '';
   render();
 };
 
 worker.onerror = (ev: ErrorEvent) => {
+  statusEl.classList.remove('busy');
   statusEl.textContent = `generation failed: ${ev.message}`;
 };
 
 function regenerate(): void {
   state.paramsDirty = false;
   generateBtn.classList.remove('dirty');
-  statusEl.textContent = 'generating…';
+  statusEl.classList.add('busy');
+  statusEl.textContent = 'generating — larger fields can take a while, please be patient…';
   pendingRequestId = nextRequestId++;
   const request: GenerateRequest = { requestId: pendingRequestId, params: state.params, annotations: state.annotations };
   worker.postMessage(request);
@@ -400,9 +404,12 @@ function spawnEvalWorker(): Worker {
     if (ev.data.requestId !== pendingEvalRequestId) return; // stale; shouldn't arrive post-termination, but defensive
     state.voids = ev.data.voids;
     state.voidsPending = false;
+    statusEl.classList.remove('busy');
+    statusEl.textContent = '';
     render();
   };
   w.onerror = (ev: ErrorEvent) => {
+    statusEl.classList.remove('busy');
     statusEl.textContent = `evaluation failed: ${ev.message}`;
     state.voidsPending = false;
     render();
@@ -410,6 +417,9 @@ function spawnEvalWorker(): Worker {
   return w;
 }
 
+// The sightline pass this kicks off is the slow step (evaluate.worker.ts) — surfaced here, not just
+// in regenerate(), since clicking a volume (onVolumeClick) re-evaluates too and used to leave the
+// status line blank for the whole wait.
 function reEvaluate(): void {
   for (const id of state.order) resolveState(state.slots[id]!, state.annotations, state.slots);
   const obbs = builtObbsOf(state.slots, state.order);
@@ -419,6 +429,8 @@ function reEvaluate(): void {
   evalWorker = spawnEvalWorker();
   pendingEvalRequestId = nextEvalRequestId++;
   state.voidsPending = true;
+  statusEl.classList.add('busy');
+  statusEl.textContent = 'evaluating courtyards — this can take a while on larger fields, please be patient…';
   const request: EvaluateRequest = { requestId: pendingEvalRequestId, obbs, heights, params: state.params, computeShadeCurve: true };
   evalWorker.postMessage(request);
 }
