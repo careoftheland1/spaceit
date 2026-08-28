@@ -8,7 +8,6 @@ import type { Annotation, Slot } from '../core/accrete.js';
 import { DEFAULT_PARAMS, type Params, type SlotState } from '../core/params.js';
 import { resolveState, builtObbsOf, builtHeightsOf } from '../core/resolve.js';
 import type { Void } from '../core/voids.js';
-import { summarize, type Summary } from '../core/summary.js';
 import { renderPlan, planBounds, type PlanBounds, tooltipText } from './plan.js';
 import { renderFieldTable, renderCourtTable } from './tables.js';
 import { renderControls } from './controls.js';
@@ -40,12 +39,21 @@ root.innerHTML = `
     .resizer { cursor: col-resize; background: transparent; position: relative; }
     .resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: #ddd; }
     .resizer:hover::after, .resizer.dragging::after { background: #999; }
-    #headline { padding: 8px 12px; font-weight: 600; border-top: 1px solid #ddd; background: #f5f5f2; }
     #toolbar { display: flex; gap: 6px; padding: 6px 12px; align-items: center; flex-wrap: wrap; }
+    #toolbar .toolbar-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #888; margin-right: 2px; }
     #toolbar button { font: inherit; font-size: 12px; padding: 3px 8px; cursor: pointer; }
     #toolbar button.active { background: #333; color: #fff; }
     #toolbar label.file-button { font-size: 12px; padding: 3px 8px; border: 1px solid #888; cursor: pointer; }
+    #toolbar label.fenestration-toggle { display: flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 8px; border: 1px dashed #888; cursor: pointer; }
     #toolbar input[type=file] { display: none; }
+    /* Import/Compare live under Generate now (§5.4 groups them with the regenerate action rather
+       than the export toolbar, since both act on/around the current field, not export it). */
+    #left .side-actions { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+    #left .side-actions button, #left .side-actions label.file-button {
+      font: inherit; font-size: 12px; padding: 6px 8px; cursor: pointer; border: 1px solid #888; background: #fff; text-align: center; box-sizing: border-box;
+    }
+    #left .side-actions button.active { background: #333; color: #fff; border-color: #333; }
+    #left .side-actions input[type=file] { display: none; }
     /* safe center: centers the drawing when there's slack room (the common case, now that the
        plan auto-fits to the available space) but falls back to start-alignment instead of
        clipping if a field is ever too large to fit — plain center alignment can hide the
@@ -117,21 +125,25 @@ root.innerHTML = `
     <button id="tab-numbers" data-tab="numbers">Numbers</button>
   </div>
   <div id="layout">
-    <div id="left"><h3>Parameters</h3><div id="controls"></div><button id="generate-btn">Generate</button></div>
+    <div id="left">
+      <h3>Parameters</h3><div id="controls"></div><button id="generate-btn">Generate</button>
+      <div class="side-actions">
+        <label class="file-button">Import<input id="import-json" type="file" accept="application/json" /></label>
+        <button id="compare-toggle">Compare</button>
+      </div>
+    </div>
     <div id="resizer-left" class="resizer"></div>
     <div id="centre">
       <div id="plan"></div>
       <div id="volume-detail" class="empty">tap a volume to see its detail</div>
       <div id="status"></div>
-      <div id="headline"></div>
       <div id="toolbar">
-        <button id="export-json">Export JSON</button>
-        <button id="export-svg">Export SVG</button>
-        <button id="export-csv">Export CSV</button>
-        <button id="export-render">Export render.json</button>
-        <button id="export-buildit">Export for Buildit</button>
-        <label class="file-button">Import<input id="import-json" type="file" accept="application/json" /></label>
-        <button id="compare-toggle">Compare</button>
+        <span class="toolbar-label">Export</span>
+        <label class="fenestration-toggle" title="Fenestration addendum, drylands strategy — experimental, opt-in. Off by default; leaves the Shape It export's output exactly as it was."><input id="fenestration-toggle" type="checkbox" />drylands openings (experimental)</label>
+        <button id="export-json">JSON</button>
+        <button id="export-svg">SVG</button>
+        <button id="export-csv">CSV</button>
+        <button id="export-buildit">Shape It</button>
       </div>
     </div>
     <div id="resizer-right" class="resizer"></div>
@@ -145,15 +157,14 @@ root.innerHTML = `
 const leftEl = document.getElementById('controls')!;
 const generateBtn = document.getElementById('generate-btn')!;
 const planEl = document.getElementById('plan')!;
-const headlineEl = document.getElementById('headline')!;
 const statusEl = document.getElementById('status')!;
 const fieldTableEl = document.getElementById('field-table')!;
 const courtTableEl = document.getElementById('court-table')!;
 const exportJsonBtn = document.getElementById('export-json')!;
 const exportSvgBtn = document.getElementById('export-svg')!;
 const exportCsvBtn = document.getElementById('export-csv')!;
-const exportRenderBtn = document.getElementById('export-render')!;
 const exportBuilditBtn = document.getElementById('export-buildit')!;
+const fenestrationToggle = document.getElementById('fenestration-toggle') as HTMLInputElement;
 const importInput = document.getElementById('import-json') as HTMLInputElement;
 const compareToggleBtn = document.getElementById('compare-toggle')!;
 const layoutEl = document.getElementById('layout')!;
@@ -320,7 +331,6 @@ interface AppState {
   slots: Record<string, Slot>;
   order: string[];
   voids: Void[];
-  summary: Summary;
   selectedVoidId: string | null;
   voidsPending: boolean;
   compareSnapshot: CompareSnapshot | null;
@@ -334,7 +344,6 @@ let state: AppState = {
   slots: {},
   order: [],
   voids: [],
-  summary: null as unknown as Summary,
   selectedVoidId: null,
   voidsPending: false,
   compareSnapshot: null,
@@ -390,7 +399,6 @@ function spawnEvalWorker(): Worker {
   w.onmessage = (ev: MessageEvent<EvaluateResponse>) => {
     if (ev.data.requestId !== pendingEvalRequestId) return; // stale; shouldn't arrive post-termination, but defensive
     state.voids = ev.data.voids;
-    state.summary = summarize(state.slots, state.order, state.voids);
     state.voidsPending = false;
     render();
   };
@@ -466,9 +474,10 @@ function onParamsChange(next: Params): void {
   syncHeightField();
 }
 
-// §5.5 export. JSON/CSV/render.json read straight from state; SVG re-serializes the plan that's
-// already on screen (querying #plan-live rather than re-rendering means what you export is
-// exactly what you were just looking at, rays and selection included).
+// §5.5 export. JSON/CSV read straight from state; SVG re-serializes the plan that's already on
+// screen (querying #plan-live rather than re-rendering means what you export is exactly what you
+// were just looking at, rays and selection included). render.json (Appendix B) has no export
+// button of its own — Shape It builds it internally via buildRenderJson and converts it on the fly.
 function exportJson(): void {
   downloadFile('compound-lattice.json', JSON.stringify(buildProjectJson(state.params, state.annotations), null, 2), 'application/json');
 }
@@ -484,16 +493,24 @@ function exportCsv(): void {
   downloadFile('compound-lattice-courts.csv', courtTableCSV(state.voids), 'text/csv');
 }
 
-function exportRender(): void {
-  downloadFile('render.json', JSON.stringify(buildRenderJson(state.params, state.slots, state.order, state.voids), null, 2), 'application/json');
-}
-
-// buildit.onthe.land requires its own project shape (version/shape/material/openings render.json
-// doesn't carry) — this skips the render.json/toBuildit.ts round trip and gives back a file buildit
+// shapeit.onthe.land requires its own project shape (version/shape/material/openings render.json
+// doesn't carry) — this skips a round trip through cli/toBuildit.ts and gives back a file Shape It
 // will actually load, straight from the browser.
+//
+// The fenestration checkbox is opt-in and defaults unchecked — unticked, this calls toBuildit()
+// exactly as before this addendum existed, same output as always. Ticking it is the only thing
+// that can change what comes out; the checkbox itself can't touch generation or the plan.
 function exportBuildit(): void {
   const render = buildRenderJson(state.params, state.slots, state.order, state.voids);
-  downloadFile('buildit-project.json', JSON.stringify(toBuildit(render), null, 2), 'application/json');
+  const useFenestration = fenestrationToggle.checked;
+  let declined = '';
+  const project = toBuildit(render, useFenestration ? { fenestration: 'drylands', onFenestrationDeclined: (reason) => { declined = reason; } } : {});
+  downloadFile('buildit-project.json', JSON.stringify(project, null, 2), 'application/json');
+
+  if (useFenestration) {
+    const openingCount = project.volumes.reduce((n, v) => n + v.openings.length, 0);
+    statusEl.textContent = declined ? `fenestration: ${declined}` : `exported ${project.volumes.length} volume(s), ${openingCount} opening(s) — drylands, elevationFt=${render.site.elevationFt ?? 'unset (latitude fallback)'}`;
+  }
 }
 
 function onImportFile(file: File): void {
@@ -527,7 +544,6 @@ function onCompareToggle(): void {
 exportJsonBtn.addEventListener('click', exportJson);
 exportSvgBtn.addEventListener('click', exportSvg);
 exportCsvBtn.addEventListener('click', exportCsv);
-exportRenderBtn.addEventListener('click', exportRender);
 exportBuilditBtn.addEventListener('click', exportBuildit);
 compareToggleBtn.addEventListener('click', onCompareToggle);
 importInput.addEventListener('change', () => {
@@ -536,14 +552,6 @@ importInput.addEventListener('change', () => {
   importInput.value = ''; // allow re-importing the same filename consecutively
 });
 generateBtn.addEventListener('click', regenerate);
-
-function headlineText(s: Summary): string {
-  const types = Object.entries(s.types)
-    .filter(([, n]) => n > 0)
-    .map(([t, n]) => `${t} ×${n}`)
-    .join(', ');
-  return `${s.voids.courts} courts · ${s.voids.throats} throats · types: ${types || '-'} · enclosure ${s.enclosure.mean.toFixed(2)} mean (${s.enclosure.min.toFixed(2)}-${s.enclosure.max.toFixed(2)}) · angle spread ${s.angleSpreadDeg.toFixed(0)}°`;
-}
 
 const MIN_PX_PER_FT = 3;
 const MAX_PX_PER_FT = 12;
@@ -623,7 +631,6 @@ function render(): void {
   renderFieldTable(fieldTableEl, state.slots, state.order, onVolumeClick);
   renderCourtTable(courtTableEl, state.voids, state.selectedVoidId, onCourtSelect);
   renderVolumeDetail();
-  headlineEl.textContent = state.summary ? headlineText(state.summary) : '';
   // After the surrounding elements' content is set, not before: the plan sits above them now and
   // its fit-to-window sizing reads their heights via clientHeight, so it needs their current
   // content in the DOM already, not last render's.

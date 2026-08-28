@@ -2,6 +2,7 @@
 // download/import glue that needs one. `renderJson`'s shape is normative (Appendix B, checked by
 // Gate 8 against Render Lab) — field names and nesting must match exactly.
 import type { Annotation, Slot } from '../core/accrete.js';
+import { ARID_LAT_MAX, ARID_LAT_MIN, DRYLANDS_STRATEGY, type FenestrationInput, type FenestrationStrategy } from '../core/fenestration.js';
 import type { Params } from '../core/params.js';
 import type { Void } from '../core/voids.js';
 
@@ -37,7 +38,10 @@ export interface RenderVoid {
 
 export interface RenderJson {
   units: 'ft';
-  site: { lat: number; lon: number; northBearingOfY: number };
+  // elevationFt: fenestration addendum, resolutions v2 §6 — optional, user-entered, absent when
+  // not supplied (not a physical default; fenestration.ts's southPercentOfFloorArea falls back to
+  // a latitude seam and reports it did so, rather than guessing an elevation).
+  site: { lat: number; lon: number; northBearingOfY: number; elevationFt?: number };
   sun: { date: string; utcOffsetHours: number };
   masses: RenderMass[];
   voids: RenderVoid[];
@@ -80,7 +84,12 @@ export function buildRenderJson(params: Params, slots: Record<string, Slot>, ord
 
   return {
     units: 'ft',
-    site: { lat: params.sun.lat, lon: params.sun.lon, northBearingOfY: params.northBearingOfY },
+    site: {
+      lat: params.sun.lat,
+      lon: params.sun.lon,
+      northBearingOfY: params.northBearingOfY,
+      ...(params.sun.elevationFt !== undefined ? { elevationFt: params.sun.elevationFt } : {}),
+    },
     sun: { date: params.sun.date, utcOffsetHours: params.sun.utcOffsetHours },
     masses,
     voids: renderVoids,
@@ -114,6 +123,16 @@ export function courtTableCSV(voids: Void[]): string {
   return [csvRow(header), ...rows].join('\n');
 }
 
+export interface BuilditOpening {
+  id: number;
+  wall: 'front' | 'back' | 'left' | 'right';
+  type: 'door' | 'window';
+  pos: number;
+  width: number;
+  height: number;
+  sill: number;
+}
+
 export interface BuilditVolume {
   id: number;
   shape: 'cubiform';
@@ -125,7 +144,7 @@ export interface BuilditVolume {
   rot: number;
   w: number;
   d: number;
-  openings: never[];
+  openings: BuilditOpening[];
 }
 
 export interface BuilditProject {
@@ -146,21 +165,71 @@ const BUILDIT_WALL_THICKNESS_FT = 1.5;
 const BUILDIT_MATERIAL = 'earth';
 const BUILDIT_BUILT_STATES = new Set(['full', 'scaled']);
 
-export function toBuildit(render: RenderJson): BuilditProject {
+export interface FenestrationDebugRow {
+  slotId: string;
+  wall: string;
+  cardinal: string;
+  allowedPercent: number;
+  winterSunFactor: number;
+  targetGlazingArea: number;
+}
+
+export interface ToBuilditOptions {
+  // Fenestration addendum (spec/fenestration-addendum-v1.md, resolutions v2). Experimental, opt-in
+  // — omitted (the default), every volume gets `openings: []`, exactly as before this addendum.
+  fenestration?: 'drylands';
+  // CLI-only hook for reporting per-wall factors (resolutions v2 §10's instruction) without
+  // changing toBuildit's return shape for the plain browser export path.
+  onFenestrationDebug?: (row: FenestrationDebugRow) => void;
+  onFenestrationDeclined?: (reason: string) => void;
+}
+
+export function toBuildit(render: RenderJson, options: ToBuilditOptions = {}): BuilditProject {
   const built = render.masses.filter((m) => BUILDIT_BUILT_STATES.has(m.state));
-  const volumes: BuilditVolume[] = built.map((m, i) => ({
-    id: i + 1,
-    shape: 'cubiform',
-    material: BUILDIT_MATERIAL,
-    x: m.cx,
-    z: m.cy,
-    h: m.h,
-    t: BUILDIT_WALL_THICKNESS_FT,
-    rot: m.angle,
-    w: m.w,
-    d: m.d,
-    openings: [],
-  }));
+  let openingId = 1; // scoped per call — deterministic output, doesn't leak across invocations
+
+  let strategy: FenestrationStrategy | null = null;
+  if (options.fenestration === 'drylands') {
+    if (DRYLANDS_STRATEGY.applies(render.site)) {
+      strategy = DRYLANDS_STRATEGY;
+    } else {
+      options.onFenestrationDeclined?.(
+        `drylands strategy declined: lat ${render.site.lat} is outside the arid-candidate band (|lat| ${ARID_LAT_MIN}-${ARID_LAT_MAX}) — every volume exported with openings: []`,
+      );
+    }
+  }
+
+  const volumes: BuilditVolume[] = built.map((m, i) => {
+    let openings: BuilditOpening[] = [];
+    if (strategy) {
+      const input: FenestrationInput = {
+        tier: m.tier as 'service' | 'habitable' | 'primary',
+        band: m.band as 'public' | 'domestic' | 'intimate',
+        lat: render.site.lat,
+        lon: render.site.lon,
+        elevationFt: render.site.elevationFt,
+        northBearingOfY: render.site.northBearingOfY,
+        date: render.sun.date,
+      };
+      const result = strategy.plan(m, built, render.voids, input);
+      for (const row of result.debug) options.onFenestrationDebug?.({ slotId: m.slotId, ...row });
+      openings = result.openings.map((o) => ({ id: openingId++, wall: o.wall, type: o.type, pos: o.pos, width: o.width, height: o.height, sill: o.sill }));
+    }
+
+    return {
+      id: i + 1,
+      shape: 'cubiform',
+      material: BUILDIT_MATERIAL,
+      x: m.cx,
+      z: m.cy,
+      h: m.h,
+      t: BUILDIT_WALL_THICKNESS_FT,
+      rot: m.angle,
+      w: m.w,
+      d: m.d,
+      openings,
+    };
+  });
 
   return {
     version: 1,

@@ -83,6 +83,10 @@ export interface Params {
     reportTimes: string[];
     middayTime: string;
     shadeThreshold: number;
+    // Fenestration addendum, resolutions v2 §6 — user-entered for now, not looked up. A proxy for
+    // heating degree days (the actual variable a future lookup should target), not a physical
+    // quantity this module otherwise needs. Undefined falls back to fenestration.ts's latitude seam.
+    elevationFt?: number;
   };
   wind: { bearingFrom: number };
   voidTyping: VoidTypingThresholds;
@@ -146,6 +150,11 @@ export const DEFAULT_PARAMS: Params = {
     reportTimes: ['10:00', '14:00', '18:00'],
     middayTime: '14:00',
     shadeThreshold: 0.5,
+    // 4500ft — Portal, AZ / Chiricahua foothills, this site's real elevation. Close enough to the
+    // fenestration ramp's calibrated 4800ft anchor to land just under 12% (interpolated, not
+    // clamped) rather than falling back to the lower, uncalibrated latitude-seam number the tool's
+    // own default site would otherwise get if elevationFt were omitted entirely.
+    elevationFt: 4500,
   },
   wind: { bearingFrom: 240 },
   voidTyping: { Wpass: 8, HWdark: 2.0, Wgather: 24, widthClasses: [3, 8, 24], shadeClasses: [2, 5] },

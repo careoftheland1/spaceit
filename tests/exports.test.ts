@@ -45,7 +45,7 @@ describe('exports', () => {
       const render = buildRenderJson(DEFAULT_PARAMS, slots, order, voids);
 
       expect(render.units).toBe('ft');
-      expect(render.site).toEqual({ lat: DEFAULT_PARAMS.sun.lat, lon: DEFAULT_PARAMS.sun.lon, northBearingOfY: DEFAULT_PARAMS.northBearingOfY });
+      expect(render.site).toEqual({ lat: DEFAULT_PARAMS.sun.lat, lon: DEFAULT_PARAMS.sun.lon, northBearingOfY: DEFAULT_PARAMS.northBearingOfY, elevationFt: DEFAULT_PARAMS.sun.elevationFt });
       expect(render.sun).toEqual({ date: DEFAULT_PARAMS.sun.date, utcOffsetHours: DEFAULT_PARAMS.sun.utcOffsetHours });
       expect(render.masses).toHaveLength(order.length);
 

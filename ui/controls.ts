@@ -107,6 +107,22 @@ export function renderControls(container: HTMLElement, params: Params, onChange:
   sunDate.addEventListener('change', () => onChange({ ...params, sun: { ...params.sun, date: sunDate.value } }));
   form.appendChild(field('sun.date', sunDate));
 
+  // Fenestration addendum (spec/fenestration-addendum-v1.md, resolutions v2 §6) — only ever read
+  // by ui/exports.ts's toBuildit() when the drylands strategy is on (Export panel's checkbox);
+  // nothing in generation, voids, or shade/wind reads it, so this can't change the plan or the
+  // field itself. Left empty = "unset," which the strategy reads as its own latitude-seam fallback,
+  // not an error — a legitimate state to test, not just a placeholder waiting to be filled in.
+  const elevationInput = document.createElement('input');
+  elevationInput.type = 'number';
+  elevationInput.step = '50';
+  elevationInput.placeholder = 'unset — latitude fallback';
+  elevationInput.value = params.sun.elevationFt !== undefined ? String(params.sun.elevationFt) : '';
+  elevationInput.addEventListener('change', () => {
+    const raw = elevationInput.value.trim();
+    onChange({ ...params, sun: { ...params.sun, elevationFt: raw === '' ? undefined : Number(raw) } });
+  });
+  form.appendChild(field('sun.elevationFt', elevationInput));
+
   const details = document.createElement('details');
   details.className = 'advanced';
   const summary = document.createElement('summary');
