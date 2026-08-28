@@ -14,6 +14,7 @@ import {
   planFenestration,
   SHAPE_THRESHOLD_SQFT,
   southPercentOfFloorArea,
+  VENT_HEIGHT_CAP_FT,
   type CourtVoidLike,
   type MassLike,
 } from '../core/fenestration.js';
@@ -32,6 +33,10 @@ function mass(overrides: Partial<MassLike> = {}): MassLike {
 // matches fenestration.ts's COURT_TEST_OFFSET_FT so `facesCourt` reads true for that wall only.
 function courtFacing(pointNearWall: { x: number; y: number }): CourtVoidLike {
   return { kind: 'court', polygon: [[pointNearWall.x - 2, pointNearWall.y - 2], [pointNearWall.x + 2, pointNearWall.y - 2], [pointNearWall.x + 2, pointNearWall.y + 2], [pointNearWall.x - 2, pointNearWall.y + 2]] };
+}
+
+function throatFacing(pointNearWall: { x: number; y: number }): CourtVoidLike {
+  return { kind: 'throat', polygon: [[pointNearWall.x - 2, pointNearWall.y - 2], [pointNearWall.x + 2, pointNearWall.y - 2], [pointNearWall.x + 2, pointNearWall.y + 2], [pointNearWall.x - 2, pointNearWall.y + 2]] };
 }
 
 describe('southPercentOfFloorArea — resolutions v2 §5 ramp', () => {
@@ -109,35 +114,57 @@ describe('planFenestration — shape follows area (§4.5 v1, §2 resolutions v2)
     expect(north.allowedPercent).toBeCloseTo(south.allowedPercent * NORTH_FRACTION_OF_SOUTH, 10);
   });
 
-  it('east and west get nothing by default — no window, no court, no program access', () => {
+  it('east and west get no solar window; one becomes the guaranteed door, the other a cross-vent (isolated volume, no court anywhere)', () => {
     const m = mass({ w: 24, d: 16 });
     const { openings } = planFenestration(m, [m], [], { tier: 'primary', band: 'public', lat: 31.9, lon: -109.1, elevationFt: 4800, northBearingOfY: NORTH_BEARING_OF_Y, date: '2026-06-21' });
-    expect(openings.some((o) => o.wall === 'left' || o.wall === 'right')).toBe(false);
+    const east = openings.find((o) => o.wall === 'right')!;
+    const west = openings.find((o) => o.wall === 'left')!;
+    // No court/throat anywhere — chooseDoorWall's fallback picks E/W (not S/N, to keep their solar
+    // windows intact) — E first by enumeration order.
+    expect(east.type).toBe('door');
+    expect(west.type).toBe('window');
+    expect(west.height).toBe(VENT_HEIGHT_CAP_FT); // airflow, secondary: cross-vent opposite the door
   });
 
-  it('a court-facing east wall on a public/primary volume gets a door, not a window', () => {
+  it('a court-facing wall becomes the door regardless of band/tier — flow decides placement, not program', () => {
     const m = mass({ w: 24, d: 16 }); // east (right) wall midpoint = (12, 0)
     const voids = [courtFacing({ x: 15, y: 0 })];
-    const { openings } = planFenestration(m, [m], voids, { tier: 'primary', band: 'public', lat: 31.9, lon: -109.1, elevationFt: 4800, northBearingOfY: NORTH_BEARING_OF_Y, date: '2026-06-21' });
-    const east = openings.find((o) => o.wall === 'right')!;
-    expect(east).toBeDefined();
-    expect(east.type).toBe('door');
-    expect(east.width).toBe(DOOR_WIDTH_FT);
-    expect(east.height).toBe(DOOR_HEIGHT_FT);
-    expect(east.sill).toBe(0);
-    expect(east.recommendedOverhangFt).toBeUndefined(); // doors don't carry the solar-glazing overhang note
+    for (const [tier, band] of [
+      ['primary', 'public'],
+      ['service', 'intimate'],
+    ] as const) {
+      const { openings } = planFenestration(m, [m], voids, { tier, band, lat: 31.9, lon: -109.1, elevationFt: 4800, northBearingOfY: NORTH_BEARING_OF_Y, date: '2026-06-21' });
+      const east = openings.find((o) => o.wall === 'right')!;
+      expect(east).toBeDefined();
+      expect(east.type).toBe('door');
+      expect(east.width).toBe(DOOR_WIDTH_FT);
+      expect(east.height).toBe(DOOR_HEIGHT_FT);
+      expect(east.sill).toBe(0);
+      expect(east.recommendedOverhangFt).toBeUndefined(); // doors don't carry the solar-glazing overhang note
+    }
   });
 
-  it('a court-facing east wall on an intimate/service volume gets a low vent band, not a door', () => {
+  it('every volume gets exactly one door, whatever its walls face', () => {
     const m = mass({ w: 24, d: 16 });
-    const voids = [courtFacing({ x: 15, y: 0 })];
-    const { openings } = planFenestration(m, [m], voids, { tier: 'service', band: 'intimate', lat: 31.9, lon: -109.1, elevationFt: 4800, northBearingOfY: NORTH_BEARING_OF_Y, date: '2026-06-21' });
-    const east = openings.find((o) => o.wall === 'right')!;
-    expect(east).toBeDefined();
-    expect(east.type).toBe('window');
-    expect(east.height).toBe(1);
-    expect(east.width).toBeGreaterThan(0);
-    expect(east.sill).toBe(0);
+    const fixtures: CourtVoidLike[][] = [
+      [], // isolated, no court or throat anywhere
+      [courtFacing({ x: 15, y: 0 })], // court on east only
+      [throatFacing({ x: 15, y: 0 })], // throat on east only
+      [courtFacing({ x: 0, y: 11 }), courtFacing({ x: 15, y: 0 })], // court on north AND east
+    ];
+    for (const voids of fixtures) {
+      const { openings } = planFenestration(m, [m], voids, { tier: 'habitable', band: 'domestic', lat: 31.9, lon: -109.1, elevationFt: 4800, northBearingOfY: NORTH_BEARING_OF_Y, date: '2026-06-21' });
+      expect(openings.filter((o) => o.type === 'door').length).toBe(1);
+    }
+  });
+
+  it('a court beats a throat when a volume faces both, all else equal', () => {
+    const m = mass({ w: 24, d: 16 });
+    // east faces a throat, west faces a court — court should win the door regardless of enumeration order.
+    const voids = [throatFacing({ x: 15, y: 0 }), courtFacing({ x: -15, y: 0 })];
+    const { openings } = planFenestration(m, [m], voids, { tier: 'habitable', band: 'domestic', lat: 31.9, lon: -109.1, elevationFt: 4800, northBearingOfY: NORTH_BEARING_OF_Y, date: '2026-06-21' });
+    const door = openings.find((o) => o.type === 'door')!;
+    expect(door.wall).toBe('left'); // west — the court-facing wall
   });
 
   it('never more than one opening per wall', () => {

@@ -58,6 +58,10 @@ root.innerHTML = `
        plan auto-fits to the available space) but falls back to start-alignment instead of
        clipping if a field is ever too large to fit — plain center alignment can hide the
        overflowing edge behind the container boundary with no way to scroll to it. */
+    /* Plan is always drawn with +y (lattice/site "up") on screen, which is true north only when
+       northBearingOfY is 0 — the needle rotates to keep pointing at true north otherwise (render()
+       sets its transform each time northBearingOfY can have changed). */
+    #compass { flex: 0 0 auto; display: flex; justify-content: center; padding: 4px 0 0; color: #888; }
     #plan { flex: 1; overflow: auto; padding: 12px; display: flex; gap: 12px; justify-content: safe center; align-items: safe center; }
     #plan .plan-pane { display: flex; flex-direction: column; align-items: center; gap: 4px; }
     #plan .plan-pane h4 { margin: 0; font-size: 11px; text-transform: uppercase; color: #888; font-weight: 500; }
@@ -137,6 +141,12 @@ root.innerHTML = `
     </div>
     <div id="resizer-left" class="resizer"></div>
     <div id="centre">
+      <div id="compass" title="true north">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <line id="compass-needle" x1="12" y1="12" x2="12" y2="3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+      </div>
       <div id="plan"></div>
       <div id="volume-detail" class="empty">tap a volume to see its detail</div>
       <div id="status"></div>
@@ -161,6 +171,7 @@ const leftEl = document.getElementById('controls')!;
 const generateBtn = document.getElementById('generate-btn')!;
 const planEl = document.getElementById('plan')!;
 const statusEl = document.getElementById('status')!;
+const compassNeedle = document.getElementById('compass-needle')!;
 const fieldTableEl = document.getElementById('field-table')!;
 const courtTableEl = document.getElementById('court-table')!;
 const exportJsonBtn = document.getElementById('export-json')!;
@@ -639,6 +650,9 @@ function renderVolumeDetail(): void {
 }
 
 function render(): void {
+  // northBearingOfY is the true compass bearing of the plan's own +y ("up") axis — the needle
+  // rotates by its negative to keep pointing at true north (bearing 0) regardless.
+  compassNeedle.setAttribute('transform', `rotate(${-state.params.northBearingOfY} 12 12)`);
   renderControls(leftEl, state.params, onParamsChange);
   renderFieldTable(fieldTableEl, state.slots, state.order, onVolumeClick);
   renderCourtTable(courtTableEl, state.voids, state.selectedVoidId, onCourtSelect);

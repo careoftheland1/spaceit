@@ -47,6 +47,11 @@ export interface WallFace {
   bearingDeg: number; // true compass bearing of `normal`, 0..360
   cardinal: Cardinal; // nearest of N/E/S/W
   facesCourt: boolean;
+  // Door-priority addendum — a throat is the tight connective passage directly between two
+  // volumes (narrower than a court, no minimum width), so a wall opening onto one is at least as
+  // strong a circulation signal as a court, sometimes a stronger one. Kept as its own flag rather
+  // than folded into facesCourt so callers can still rank a court above a throat when both apply.
+  facesThroat: boolean;
 }
 
 // The four walls of one mass, world-space, each carrying enough to run every rule below.
@@ -66,8 +71,9 @@ export function wallsOf(mass: MassLike, voids: CourtVoidLike[], northBearingOfY:
     const planBearing = (Math.atan2(normal.x, normal.y) * 180) / Math.PI;
     const bearingDeg = ((planBearing + northBearingOfY) % 360 + 360) % 360;
     const cardinal = nearestCardinal(bearingDeg);
-    const facesCourt = pointFacesCourt(midpoint, normal, voids);
-    return { side: FACE_TO_WALL[face], length, normal, midpoint, bearingDeg, cardinal, facesCourt };
+    const facesCourt = pointFacesVoidKind(midpoint, normal, voids, 'court');
+    const facesThroat = pointFacesVoidKind(midpoint, normal, voids, 'throat');
+    return { side: FACE_TO_WALL[face], length, normal, midpoint, bearingDeg, cardinal, facesCourt, facesThroat };
   });
 }
 
@@ -77,13 +83,13 @@ function nearestCardinal(bearingDeg: number): Cardinal {
 }
 
 // Sample a point a modest distance outside the wall, along its outward normal, and test it against
-// every 'court' void's polygon (ray-casting — void polygons from the boundary walk aren't
-// guaranteed convex, unlike sun.ts's shadow polygons). 'throat' voids don't count as a court.
+// every void of the given kind's polygon (ray-casting — void polygons from the boundary walk
+// aren't guaranteed convex, unlike sun.ts's shadow polygons).
 const COURT_TEST_OFFSET_FT = 3;
 
-function pointFacesCourt(midpoint: Vec2, normal: Vec2, voids: CourtVoidLike[]): boolean {
+function pointFacesVoidKind(midpoint: Vec2, normal: Vec2, voids: CourtVoidLike[], kind: 'court' | 'throat'): boolean {
   const p: Vec2 = { x: midpoint.x + normal.x * COURT_TEST_OFFSET_FT, y: midpoint.y + normal.y * COURT_TEST_OFFSET_FT };
-  return voids.some((v) => v.kind === 'court' && pointInPolygon(p, v.polygon));
+  return voids.some((v) => v.kind === kind && pointInPolygon(p, v.polygon));
 }
 
 function pointInPolygon(p: Vec2, polygon: [number, number][]): boolean {
@@ -280,11 +286,11 @@ function shapeFromArea(targetGlazingArea: number): { width: number; height: numb
   return { width: side, height: side };
 }
 
-// One wall's plan: the allowed percent (0 off-orientation), the winter sun discount, the resulting
-// shape — or the ventilate/door exceptions when the percent path yields nothing (§4.5 v1's
-// one-opening-per-wall rule; south/north always win their own rule over the exceptions, §4.5's
-// closing paragraph).
-function planWall(wall: WallFace, mass: MassLike, others: ShadowCaster[], input: FenestrationInput): { opening: FenestrationOpening | null; debug: WallDebug } {
+// One wall's solar plan: the allowed percent (0 off-orientation), the winter sun discount, and the
+// resulting window shape — independent of door/vent placement, which planFenestration now decides
+// globally across all four walls rather than wall-by-wall (a wall can't know it's "the door wall"
+// on its own).
+function planWallSolar(wall: WallFace, mass: MassLike, others: ShadowCaster[], input: FenestrationInput): { solarOpening: FenestrationOpening | null; debug: WallDebug } {
   const floorArea = mass.w * mass.d;
   const combinedMultiplier = TIER_MULTIPLIER[input.tier] * BAND_MULTIPLIER[input.band];
   const south = southPercentOfFloorArea(input.lat, input.elevationFt).percent;
@@ -301,24 +307,36 @@ function planWall(wall: WallFace, mass: MassLike, others: ShadowCaster[], input:
   if (targetGlazingArea > 0) {
     const { width, height } = shapeFromArea(targetGlazingArea);
     const overhang = recommendedOverhangFt(height, input.lat, input.lon);
-    return { opening: { wall: wall.side, type: 'window', pos: 0, width, height, sill: 0, ...(overhang !== undefined ? { recommendedOverhangFt: overhang } : {}) }, debug };
+    return { solarOpening: { wall: wall.side, type: 'window', pos: 0, width, height, sill: 0, ...(overhang !== undefined ? { recommendedOverhangFt: overhang } : {}) }, debug };
   }
+  return { solarOpening: null, debug };
+}
 
-  // Exceptions — only reached on a wall the percent rule gave nothing (§4.5 v1's E/W default).
-  if (wall.facesCourt) {
-    // A public/primary court-facing wall reads as a plausible program/access point (Koku: "doors
-    // ... creating access based on programming and access"); other bands/tiers get the plain vent
-    // band instead. This trigger condition is this document's own operational reading, not
-    // something either addendum states precisely — flagged in the build report, not just here.
-    if (input.band === 'public' || input.tier === 'primary') {
-      return { opening: { wall: wall.side, type: 'door', pos: 0, width: DOOR_WIDTH_FT, height: DOOR_HEIGHT_FT, sill: 0 }, debug };
-    }
-    const ventArea = VENT_PERCENT_OF_FLOOR_AREA_INFERRED * floorArea;
-    const width = ventArea / VENT_HEIGHT_CAP_FT;
-    return { opening: { wall: wall.side, type: 'window', pos: 0, width, height: VENT_HEIGHT_CAP_FT, sill: 0 }, debug };
+function ventOpeningFor(wall: WallSide, mass: MassLike): FenestrationOpening {
+  const ventArea = VENT_PERCENT_OF_FLOOR_AREA_INFERRED * mass.w * mass.d;
+  const width = ventArea / VENT_HEIGHT_CAP_FT;
+  return { wall, type: 'window', pos: 0, width, height: VENT_HEIGHT_CAP_FT, sill: 0 };
+}
+
+const OPPOSITE_WALL: Record<WallSide, WallSide> = { front: 'back', back: 'front', left: 'right', right: 'left' };
+
+// Door placement (Koku): circulation between volumes first, ventilation second, solar gain only as
+// a tiebreaker among walls that already serve circulation — never the reason a wall gets picked on
+// its own. Previously a door only ever appeared as a court-facing exception gated behind
+// band==='public' || tier==='primary', so most volumes (service/intimate/domestic) got no door at
+// all; every built volume now gets exactly one.
+function chooseDoorWall(walls: WallFace[]): WallFace {
+  const flowCandidates = walls.filter((w) => w.facesCourt || w.facesThroat);
+  if (flowCandidates.length > 0) {
+    const courtRank = (w: WallFace) => (w.facesCourt ? 1 : 0); // court over throat-only, all else equal
+    const cardinalRank = (w: WallFace) => (w.cardinal === 'S' ? 2 : w.cardinal === 'N' ? 1 : 0); // solar only breaks ties among flow-eligible walls
+    return [...flowCandidates].sort((a, b) => courtRank(b) - courtRank(a) || cardinalRank(b) - cardinalRank(a))[0]!;
   }
-
-  return { opening: null, debug };
+  // No court or throat on any side (an isolated volume) — still needs a door, but with no flow
+  // signal to place it by. Put it on E or W: those get zero glazing under the percent rule
+  // regardless (§4.5 v1), so a door there costs nothing the volume would otherwise have kept,
+  // unlike taking it out of the S/N walls' solar windows.
+  return walls.find((w) => w.cardinal === 'E') ?? walls.find((w) => w.cardinal === 'W') ?? walls[0]!;
 }
 
 // The strategy's public entry point. `others` are every other built mass in the field (siblings +
@@ -328,12 +346,37 @@ export function planFenestration(mass: MassLike, allBuiltMasses: MassLike[], voi
   const walls = wallsOf(mass, voids, input.northBearingOfY);
   const others: ShadowCaster[] = allBuiltMasses.filter((m) => m.slotId !== mass.slotId).map((m) => ({ obb: { c: { x: m.cx, y: m.cy }, w: m.w, d: m.d, angle: m.angle }, height: m.h }));
 
+  const plans = walls.map((wall) => ({ wall, ...planWallSolar(wall, mass, others, input) }));
+  const debug = plans.map((p) => p.debug);
+  const doorWall = chooseDoorWall(walls);
+
+  const bySide = new Map<WallSide, FenestrationOpening | null>();
+  for (const plan of plans) {
+    if (plan.wall.side === doorWall.side) {
+      bySide.set(plan.wall.side, { wall: plan.wall.side, type: 'door', pos: 0, width: DOOR_WIDTH_FT, height: DOOR_HEIGHT_FT, sill: 0 });
+    } else if (plan.solarOpening) {
+      bySide.set(plan.wall.side, plan.solarOpening);
+    } else if (plan.wall.facesCourt || plan.wall.facesThroat) {
+      // §4.5 v1's vent-band exception — now reached by any non-door wall the percent rule gave
+      // nothing to, not gated by band/tier (that gate only ever decided door-vs-vent; door
+      // placement is decided globally above now).
+      bySide.set(plan.wall.side, ventOpeningFor(plan.wall.side, mass));
+    } else {
+      bySide.set(plan.wall.side, null);
+    }
+  }
+
+  // Air flow, secondary: guarantee a through-breeze path opposite the door if nothing else already
+  // opened that wall. Direction-agnostic cross-ventilation (door + opposite opening) rather than a
+  // full prevailing-wind model — render.json (Appendix B) carries no wind bearing today, and adding
+  // one is a schema change beyond this module's scope.
+  const oppositeSide = OPPOSITE_WALL[doorWall.side];
+  if (bySide.get(oppositeSide) === null) bySide.set(oppositeSide, ventOpeningFor(oppositeSide, mass));
+
   const openings: FenestrationOpening[] = [];
-  const debug: WallDebug[] = [];
   for (const wall of walls) {
-    const result = planWall(wall, mass, others, input);
-    debug.push(result.debug);
-    if (result.opening) openings.push(result.opening);
+    const o = bySide.get(wall.side);
+    if (o) openings.push(o);
   }
   return { openings, debug };
 }
