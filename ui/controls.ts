@@ -18,12 +18,17 @@ export function renderControls(container: HTMLElement, params: Params, onChange:
     return row;
   };
 
+  // Commits on every keystroke ('input'), not just on blur ('change'): renderControls rebuilds this
+  // whole panel from scratch on every render(), and render() can fire in the background while a
+  // field is still being edited (the evaluate worker finishing after Generate, a window resize) —
+  // 'change' left the just-typed value uncommitted until blur, so a rebuild mid-edit clobbered it
+  // back to state.params's last-committed value instead of what was on screen.
   const numberInput = (value: number, step: number, apply: (v: number) => Params) => {
     const input = document.createElement('input');
     input.type = 'number';
     input.value = String(value);
     input.step = String(step);
-    input.addEventListener('change', () => onChange(apply(Number(input.value))));
+    input.addEventListener('input', () => onChange(apply(Number(input.value))));
     return input;
   };
 
@@ -47,7 +52,7 @@ export function renderControls(container: HTMLElement, params: Params, onChange:
     opt.value = fp.id;
     seedOptions.appendChild(opt);
   }
-  seedInput.addEventListener('change', () => onChange({ ...params, seedFootprint: seedInput.value }));
+  seedInput.addEventListener('input', () => onChange({ ...params, seedFootprint: seedInput.value }));
   form.appendChild(field('seedFootprint', seedInput));
   form.appendChild(seedOptions);
 
@@ -89,7 +94,7 @@ export function renderControls(container: HTMLElement, params: Params, onChange:
     heightInput.placeholder = 'mixed, see Advanced';
     heightInput.title = 'Heights are customized per tier in Advanced. Set them all equal there to re-enable this.';
   }
-  heightInput.addEventListener('change', () => {
+  heightInput.addEventListener('input', () => {
     const v = Number(heightInput.value);
     onChange({
       ...params,
@@ -117,7 +122,7 @@ export function renderControls(container: HTMLElement, params: Params, onChange:
   elevationInput.step = '50';
   elevationInput.placeholder = 'unset — latitude fallback';
   elevationInput.value = params.sun.elevationFt !== undefined ? String(params.sun.elevationFt) : '';
-  elevationInput.addEventListener('change', () => {
+  elevationInput.addEventListener('input', () => {
     const raw = elevationInput.value.trim();
     onChange({ ...params, sun: { ...params.sun, elevationFt: raw === '' ? undefined : Number(raw) } });
   });
