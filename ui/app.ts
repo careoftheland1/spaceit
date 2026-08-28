@@ -666,4 +666,8 @@ function render(): void {
   compareToggleBtn.classList.toggle('active', Boolean(state.compareSnapshot));
 }
 
+// Populate the Parameters panel immediately, before the first generation ever runs — render() is
+// otherwise only called from inside the generate/evaluate worker callbacks, so without this the
+// panel sat empty for the whole first generation (REPAIR-QUEUE.md).
+renderControls(leftEl, state.params, onParamsChange);
 regenerate();
